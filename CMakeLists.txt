@@ -23,10 +23,29 @@ find_package(nav_msgs REQUIRED)
 find_package(map_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
+find_package(nav2_util REQUIRED)
+find_package(beefast_utils REQUIRED)
+find_package(beefast_interfaces REQUIRED)
+find_package(cartographer_ros_msgs REQUIRED)
 
+#build map 
+find_package(rclcpp_lifecycle REQUIRED)
+find_package(pcl_conversions REQUIRED)
+find_package(PCL REQUIRED COMPONENTS common)
+find_package(Boost REQUIRED COMPONENTS system iostreams)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+
+#边界多边形拟合
+find_package(OpenCV REQUIRED)
+find_package(cv_bridge REQUIRED)
+find_package(sensor_msgs REQUIRED)
 
 include_directories(
   include
+  ${rclcpp_INCLUDE_DIRS}
+  ${catkin_INCLUDE_DIRS}
+  ${PCL_INCLUDE_DIRS}
 )
 
 set(dependencies
@@ -34,48 +53,69 @@ set(dependencies
   nav2_costmap_2d
   nav_msgs
   map_msgs
+  beefast_interfaces
   geometry_msgs
   visualization_msgs
+  nav2_util
+  beefast_utils
+  rclcpp_lifecycle 
+  pcl_conversions
+  cartographer_ros_msgs
+  #边界多边形拟合
+  sensor_msgs 
+  cv_bridge
+  tf2
+  tf2_ros
 )
 
 # library
-add_library(explore_ros2_core SHARED
-  src/utils.cpp
-  src/costmap.cpp
-  src/frontier_search.cpp
-)
-ament_target_dependencies(explore_ros2_core ${dependencies})
-install(TARGETS explore_ros2_core
-  ARCHIVE DESTINATION lib
-  LIBRARY DESTINATION lib
-  RUNTIME DESTINATION bin
-)
-
-# exec
-add_executable(explorer 
+set(library_name ${PROJECT_NAME}_core)
+add_library(${library_name} SHARED
+  src/explore_server.cpp
   src/explorer.cpp
   src/utils.cpp
   src/costmap.cpp
   src/frontier_search.cpp
 )
+ament_target_dependencies(${library_name} ${dependencies})
+
+target_link_libraries(${library_name} 
+	${PCL_LIBRARIES} 
+)
+
+# exec
+add_executable(explorer 
+  src/main.cpp
+)
 ament_target_dependencies(explorer ${dependencies})
-target_include_directories(explorer PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include>)
+target_include_directories(explorer  SYSTEM PUBLIC ${PCL_INCLUDE_DIRS})
+target_link_libraries(explorer
+  ${library_name}
+
+)
+
+
+
+target_link_libraries(explorer
+  ${library_name}
+)
+
+# 安装可执行文件
 install(TARGETS explorer
   DESTINATION lib/${PROJECT_NAME})
-
-
-if(BUILD_TESTING)
-  # find_package(ament_lint_auto REQUIRED)
-  # ament_lint_auto_find_test_dependencies()
-  find_package(ament_cmake_gtest REQUIRED)
-  add_subdirectory(test)
-endif()
-
 # install the necessary files directory
-install(DIRECTORY launch DESTINATION share/${PROJECT_NAME}/)
-install(DIRECTORY rviz DESTINATION share/${PROJECT_NAME})
 
+# 安装库
+install(TARGETS ${library_name}
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+install(DIRECTORY include/
+  DESTINATION include/
+)
 
+ament_export_include_directories(include)
+ament_export_libraries(${library_name})
+ament_export_dependencies(${dependencies})
 ament_package()

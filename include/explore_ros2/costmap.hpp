@@ -11,6 +11,8 @@ namespace explore_ros2
     class Costmap
     {
     public:
+
+        double map_area_;
         void updateFullMap(const nav_msgs::msg::OccupancyGrid::SharedPtr msg);
 
         void updatePartialMap(const map_msgs::msg::OccupancyGridUpdate::SharedPtr msg);

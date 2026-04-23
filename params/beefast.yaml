@@ -1,0 +1,37 @@
+beefast_navigation_service:
+  ros__parameters:
+    param_file: /opt/beefast/data/params/nav2_params.yaml
+    map_param:
+      param_file: /opt/beefast/data/params/slam.yaml
+
+explore_service:
+  ros__parameters:
+    param_file: /opt/beefast/data/params/nav2_params.yaml
+    map_param:
+      param_file: /opt/beefast/data/params/slam.yaml
+    explore_param:
+      potential_scale: 1e-3
+      gain_scale: 1.0
+      min_frontier_size: 0.5
+      orientation_scale: 0.0
+      progress_timeout: 30
+      visualize: True
+      
+beefast_motion_service:
+  ros__parameters:
+    device_file: /opt/beefast/data/params/device_params.yaml
+    
+beefast_virtual_wall_service:
+  ros__parameters:
+    param_file: /opt/beefast/data/params/keepout_params.yaml
+
+beefast_cleaning_service:
+  ros__parameters:
+    param_file: /opt/beefast/data/params/cleaning_params.yaml
+
+odom_imu_pub:
+  ros__parameters:
+    odom_angle_source: imu
+    wheel_diameter: 0.06
+    pulse_resolution_per_turn: 1560
+    wheel_base: 0.18

@@ -2,7 +2,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "explore_ros2/frontier_search.hpp"
 #include "explore_ros2/utils.hpp"
-
+#include "angles/angles.h"
 #include "nav2_costmap_2d/cost_values.hpp"
 
 namespace explore_ros2
@@ -23,7 +23,6 @@ namespace explore_ros2
     std::vector<Frontier> FrontierSearch::searchFrom(geometry_msgs::msg::Point position)
     {
         std::vector<Frontier> frontier_list;
-
         // Sanity check that robot is inside costmap bounds before searching
         unsigned int mx, my;
         if (!costmap_->worldToMap(position.x, position.y, mx, my))
@@ -31,21 +30,16 @@ namespace explore_ros2
             RCLCPP_ERROR(rclcpp::get_logger("frontier_search"), "Robot out of costmap bounds, cannot search for frontiers");
             return frontier_list;
         }
-
         // make sure map is consistent and locked for duration of search
         std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> lock(*(costmap_->getMutex()));
-
         map_ = costmap_->getCharMap();
         size_x_ = costmap_->getSizeInCellsX();
         size_y_ = costmap_->getSizeInCellsY();
-
         // initialize flag arrays to keep track of visited and frontier cells
         std::vector<bool> frontier_flag(size_x_ * size_y_, false);
         std::vector<bool> visited_flag(size_x_ * size_y_, false);
-
         // initialize breadth first search
         std::queue<unsigned int> bfs;
-
         // find closest free cell to start search
         unsigned int free = 0;
         unsigned int pos = costmap_->getIndex(mx, my);
@@ -67,7 +61,6 @@ namespace explore_ros2
         {
             unsigned int idx = bfs.front();
             bfs.pop();
-
             // iterate over 4-connected neighbourhood,[上，下，左, 右]
             for (unsigned nbr : nhood4(idx, *costmap_))
             {
@@ -97,20 +90,31 @@ namespace explore_ros2
             }
         }
 
-        // set costs of frontiers
         RCLCPP_INFO(rclcpp::get_logger("frontier_search"),"searchFrom frontier queue size:%d", frontier_list.size());
-        for (auto &frontier : frontier_list)
-        {
-            double distance = sqrt(pow((double(position.x) - double(frontier.centroid.x)), 2.0) +
-                                           pow((double(position.y) - double(frontier.centroid.y)), 2.0));
-            frontier.cost = distance + frontierCost(frontier);
-            RCLCPP_INFO(rclcpp::get_logger("frontier_search"),"searchFrom frontier size:%d cost:%f min_distance: %f  centroid:(%f, %f)", 
-                frontier.size, frontier.cost, frontier.min_distance, frontier.centroid.x, frontier.centroid.y);            
+        if (frontier_list.empty()) {
+            RCLCPP_WARN(rclcpp::get_logger("frontier_search"), "No frontiers found.");
+            return frontier_list;
         }
-        std::sort(
-            frontier_list.begin(), frontier_list.end(),
-            [](const Frontier &f1, const Frontier &f2) { return f1.cost < f2.cost; });
 
+        try {
+            for (auto &frontier : frontier_list) {
+                double center_distance = sqrt(pow((double(position.x) - double(frontier.centroid.x)), 2.0) +
+                                            pow((double(position.y) - double(frontier.centroid.y)), 2.0));
+                frontier.cost = (potential_scale_ * center_distance * costmap_->getResolution()) + frontierCost(frontier);
+
+                RCLCPP_INFO(rclcpp::get_logger("frontier_search"),
+                            "Frontier size: %d, cost: %f, center_distance: %f, centroid: (%f, %f)",
+                            frontier.size, frontier.cost, center_distance, frontier.centroid.x, frontier.centroid.y);
+            }
+
+            std::sort(
+                frontier_list.begin(), frontier_list.end(),
+                [](const Frontier &f1, const Frontier &f2) { return f1.cost < f2.cost; });
+
+        } catch (const std::exception &e) {
+            RCLCPP_ERROR(rclcpp::get_logger("frontier_search"), "Exception: %s", e.what());
+            return {};
+        }
         return frontier_list;
     }
 
@@ -122,7 +126,7 @@ namespace explore_ros2
         Frontier output;
         output.centroid.x = 0;
         output.centroid.y = 0;
-        output.size = 1;
+        output.size = 0;
         output.min_distance = std::numeric_limits<double>::infinity();
 
         // record initial contact point for frontier
@@ -173,7 +177,7 @@ namespace explore_ros2
                     output.centroid.y += wy;
 
                     // determine frontier's distance from robot, going by closest gridcell
-                    // to robot 根据距离机器人最近的网格单元确定frontier与机器人的距离
+                    // to robot
                     double distance = sqrt(pow((double(reference_x) - double(wx)), 2.0) +
                                            pow((double(reference_y) - double(wy)), 2.0));
                     if (distance < output.min_distance)
@@ -191,8 +195,14 @@ namespace explore_ros2
         RCLCPP_DEBUG(rclcpp::get_logger("frontier_search"),"buildNewFrontier bfs queue size:%u", bfs.size());
 
         // average out frontier centroid
-        output.centroid.x /= output.size;
-        output.centroid.y /= output.size;
+        if(output.size > 0)
+        {
+            output.centroid.x /= output.size;
+            output.centroid.y /= output.size;
+        } else {
+            RCLCPP_WARN(rclcpp::get_logger("frontier_search"), "Frontier has zero size.");
+        }
+        
         return output;
     }
 
@@ -225,11 +235,9 @@ namespace explore_ros2
     double FrontierSearch::frontierCost(const Frontier &frontier)
     {
     
-        // return (potential_scale_ * frontier.min_distance *
-        //         costmap_->getResolution()) -
-        //    (gain_scale_ * frontier.size * costmap_->getResolution());       
-        //return (gain_scale_ * frontier.size * costmap_->getResolution()) - (potential_scale_ * frontier.min_distance * costmap_->getResolution());
-        return - (potential_scale_ * frontier.min_distance * costmap_->getResolution());
+        //return (potential_scale_ * frontier.min_distance * costmap_->getResolution()) - (gain_scale_ * frontier.size * costmap_->getResolution());       
+        // return (gain_scale_ * frontier.size * costmap_->getResolution()) - (potential_scale_ * frontier.min_distance * costmap_->getResolution());
+        return - (gain_scale_ * frontier.size * costmap_->getResolution());       ;
     }
 
 } // namespace explore_ros2

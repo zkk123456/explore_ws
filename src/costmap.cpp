@@ -3,7 +3,6 @@
 
 namespace explore_ros2
 {
-  //get代价地图的全局坐标系
   std::string Costmap::getGlobalFrame() {
     return global_frame_;
   }
@@ -18,7 +17,6 @@ namespace explore_ros2
     return &costmap_;
   }
 
-  //将代价值转换为相应的代价类型，比如没有障碍物、有障碍物或致命障碍物等
   std::array<unsigned char, 256> init_translation_table()
   {
     std::array<unsigned char, 256> cost_translation_table;
@@ -29,12 +27,7 @@ namespace explore_ros2
       cost_translation_table[i] =
           static_cast<unsigned char>(1 + (251 * (i - 1)) / 97);
     }
-    // for(size_t i = 0; i < 101; ++i)
-    // {
-    //   if(i>65){cost_translation_table[i] = 254;}
-    //   else if (i>20){cost_translation_table[i] = 255;}
-    //   else if (i>-1){cost_translation_table[i] = 0;}
-    // }
+
     // special values:
     cost_translation_table[0] = 0;                                // NO obstacle
     cost_translation_table[99] = 253;                             // INSCRIBED obstacle
@@ -46,13 +39,15 @@ namespace explore_ros2
 
   static const std::array<unsigned char, 256> cost_translation_table__ = init_translation_table();
 
-  //将来自nav_msgs::msg::OccupancyGrid消息的地图数据转换并更新到代价地图中。
   void Costmap::updateFullMap(const nav_msgs::msg::OccupancyGrid::SharedPtr msg)
   {
-    //全局坐标系的ID
-
+            // 确保消息有效
+    if (!msg || msg->data.empty()) 
+    {
+      RCLCPP_WARN(rclcpp::get_logger("Costmap"), "Invalid map in updateFullMap");
+      return;
+    }
     global_frame_ = msg->header.frame_id;
-
     unsigned int size_in_cells_x = msg->info.width;
     unsigned int size_in_cells_y = msg->info.height;
     double resolution = msg->info.resolution;
@@ -61,25 +56,41 @@ namespace explore_ros2
 
     costmap_.resizeMap(size_in_cells_x, size_in_cells_y, resolution, origin_x,
                        origin_y);
-
     auto *mutex = costmap_.getMutex();
     std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> lock(*mutex);
-
-    // 用数据填充地图
+    //fill map with data
     unsigned char *costmap_data = costmap_.getCharMap();
-    // 计算代价地图的总大小，即地图宽度乘以高度的单元格数
     size_t costmap_size = costmap_.getSizeInCellsX() * costmap_.getSizeInCellsY();
 
+    // 映射函数
+    auto map_value_mapping = [](unsigned char cell_cost) {
+      if (cell_cost > 65 && cell_cost <= 100) {
+        return 100;  // 大于50的映射为100
+      } else if (cell_cost >= 0 && cell_cost <= 50){
+        return 0;    // 小于等于50的映射为0
+      }else
+      {
+        return 255;
+      }
+    };
+
+    int grid_size = 0;
     for (size_t i = 0; i < costmap_size && i < msg->data.size(); ++i)
     {
-      // 获取当前单元格的代价值
+      //计算构建地图的面积
       unsigned char cell_cost = static_cast<unsigned char>(msg->data[i]);
-      // 将当前单元格的代价值转换为实际的代价值，并将其存储在代价地图中
-      costmap_data[i] = cost_translation_table__[cell_cost];
+      if(cell_cost != 255)
+      {
+        grid_size++;
+      }
+      //给costmap赋值
+      // unsigned char cell_cost = static_cast<unsigned char>(msg->data[i]);
+      // costmap_data[i] = cost_translation_table__[cell_cost];
+      costmap_data[i] = cost_translation_table__[map_value_mapping(cell_cost)];
     }
+    map_area_ = grid_size * resolution * resolution;
   }
 
-  // 更新部分地图
   void Costmap::updatePartialMap(const map_msgs::msg::OccupancyGridUpdate::SharedPtr msg)
   {
     global_frame_ = msg->header.frame_id;
@@ -91,13 +102,11 @@ namespace explore_ros2
 
     size_t x0 = static_cast<size_t>(msg->x);
     size_t y0 = static_cast<size_t>(msg->y);
-    // 计算地图更新的结束坐标
     size_t xn = msg->width + x0;
     size_t yn = msg->height + y0;
 
-    // 获取代价地图对象 costmap_ 的互斥锁
+    // lock as we are accessing raw underlying map
     auto *mutex = costmap_.getMutex();
-    // 锁定互斥锁
     std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> lock(*mutex);
 
     size_t costmap_xn = costmap_.getSizeInCellsX();
@@ -114,17 +123,35 @@ namespace explore_ros2
 
     // update map with data
     unsigned char *costmap_data = costmap_.getCharMap();
+
+  // 映射函数
+  auto map_value_mapping = [](unsigned char cell_cost) {
+    if (cell_cost > 62 && cell_cost <= 100) {
+      return 100;  // 大于50的映射为100
+    } else if (cell_cost >= 0 && cell_cost <= 30){
+      return 0;    // 小于等于50的映射为0
+    }else
+    {
+      return 255;
+    }
+  };
+
     size_t i = 0;
     for (size_t y = y0; y < yn && y < costmap_yn; ++y)
     {
       for (size_t x = x0; x < xn && x < costmap_xn; ++x)
       {
-        size_t idx = costmap_.getIndex(x, y);
-        unsigned char cell_cost = static_cast<unsigned char>(msg->data[i]);
-        costmap_data[idx] = cost_translation_table__[cell_cost];
-        ++i;
+        // size_t idx = costmap_.getIndex(x, y);
+        // unsigned char cell_cost = static_cast<unsigned char>(msg->data[i]);
+        // costmap_data[idx] = cost_translation_table__[cell_cost];
+        // ++i;
+      size_t idx = costmap_.getIndex(x, y);
+      unsigned char cell_cost = static_cast<unsigned char>(msg->data[i]);
+      costmap_data[idx] = cost_translation_table__[map_value_mapping(cell_cost)];
+      ++i;
       }
     }
+    
   }
 
 

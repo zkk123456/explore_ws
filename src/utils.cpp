@@ -79,7 +79,7 @@ namespace explore_ros2
         const unsigned char *map = costmap.getCharMap();
         const unsigned int size_x = costmap.getSizeInCellsX(),
                            size_y = costmap.getSizeInCellsY();
-
+        //RCLCPP_ERROR(rclcpp::get_logger("EXPLORE"), "size_x : %d,size_y: %d",size_x,size_y);
         // 起始点越界
         if (start >= size_x * size_y)
         {
@@ -104,7 +104,7 @@ namespace explore_ros2
             // return if cell of correct value is found
             if (map[idx] == val)
             {
-                RCLCPP_INFO(rclcpp::get_logger("EXPLORE"), "map[%u] equal val %u", map[idx] , val);
+                //RCLCPP_INFO(rclcpp::get_logger("EXPLORE"), "map[%u] equal val %u", map[idx] , val);
                 result = idx;
                 return true;
             }
